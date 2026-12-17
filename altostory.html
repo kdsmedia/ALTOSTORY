@@ -179,7 +179,7 @@
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
           <label for="script-textarea" class="text-xs font-bold uppercase tracking-wider text-gray-300">Tempel / Tulis Naskah</label>
-          <span id="script-stats" class="text-[11px] text-gray-400">0 karakter • 0 baris</span>
+          <span id="script-stats" class="text-[11px] text-gray-400">0 karakter • 0 baris • 0 scene</span>
         </div>
         <textarea id="script-textarea" rows="5" placeholder="Tempel naskah film di sini atau upload file .TXT / .PDF di atas..." class="w-full max-h-60 rounded-xl bg-black/45 border border-white/10 focus:border-indigo-400 p-3.5 text-sm text-gray-100 placeholder-gray-500 outline-none transition"></textarea>
       </div>
@@ -599,6 +599,8 @@
     }
 
     // Memperbarui statistik jumlah karakter & baris naskah
+    let sceneStatsTimer = null;
+
     function updateScriptStats() {
       const textarea = document.getElementById('script-textarea');
       const stats = document.getElementById('script-stats');
@@ -606,7 +608,24 @@
       const text = textarea.value || '';
       const chars = text.length;
       const lines = chars === 0 ? 0 : text.split(/\r?\n/).length;
-      stats.textContent = `${chars.toLocaleString('id-ID')} karakter • ${lines.toLocaleString('id-ID')} baris`;
+      const prefix = `${chars.toLocaleString('id-ID')} karakter • ${lines.toLocaleString('id-ID')} baris`;
+
+      if (!text.trim()) {
+        stats.textContent = `${prefix} • 0 scene`;
+        if (sceneStatsTimer) clearTimeout(sceneStatsTimer);
+        return;
+      }
+
+      // Jumlah scene dihitung setelah jeda singkat agar mengetik tetap responsif
+      stats.textContent = `${prefix} • menghitung scene...`;
+      if (sceneStatsTimer) clearTimeout(sceneStatsTimer);
+      sceneStatsTimer = setTimeout(() => {
+        const area = document.getElementById('script-textarea');
+        const target = document.getElementById('script-stats');
+        if (!area || !target || area.value !== text) return;
+        const count = parseLocally(text).length;
+        target.textContent = `${prefix} • ${count.toLocaleString('id-ID')} scene`;
+      }, 300);
     }
 
     // Memilih aspek rasio gambar
@@ -717,8 +736,9 @@
           textarea.value = extractedText.trim();
           updateScriptStats();
         }
+        const uploadedSceneCount = parseLocally(extractedText).length;
         if (fileInfo) {
-          fileInfo.textContent = `File aktif: ${fileName} (${extractedText.trim().length.toLocaleString('id-ID')} karakter)`;
+          fileInfo.textContent = `File aktif: ${fileName} (${extractedText.trim().length.toLocaleString('id-ID')} karakter • ${uploadedSceneCount.toLocaleString('id-ID')} scene)`;
         }
 
         setLoading(true, 'Mendeteksi daftar pemeran...', 60);
@@ -748,7 +768,7 @@
         scheduleProgressHide(900);
 
         showToast(
-          `Berhasil memuat "${fileName}" — ${castCount} pemeran terdeteksi.`,
+          `Berhasil memuat "${fileName}" — ${uploadedSceneCount.toLocaleString('id-ID')} scene, ${castCount} pemeran terdeteksi.`,
           castCount > 0 ? 'success' : 'warn'
         );
       } catch (err) {
@@ -1679,6 +1699,32 @@
       return scenes;
     }
 
+    // Naskah tanpa heading bisa sangat panjang; pecah per blok baris agar AI tetap bisa membaca semuanya
+    function splitScriptIntoChunks(scriptText, maxChars = 12000) {
+      const lines = String(scriptText || '').split(/\r?\n/);
+      const chunks = [];
+      let current = '';
+      for (const line of lines) {
+        if (current && current.length + line.length + 1 > maxChars) {
+          chunks.push(current.trim());
+          current = '';
+        }
+        current += `${line}\n`;
+      }
+      if (current.trim()) chunks.push(current.trim());
+      return chunks.filter(Boolean);
+    }
+
+    async function analyzeScenesInChunks(scriptText, signal) {
+      const chunks = splitScriptIntoChunks(scriptText);
+      const scenes = [];
+      for (const chunk of chunks) {
+        const part = await analyzeScenesWithAI(chunk, signal, 0);
+        scenes.push(...part);
+      }
+      return scenes;
+    }
+
     function buildCastPrompt(scriptText) {
       return [
         'Identifikasi SEMUA karakter/pemeran yang benar-benar muncul atau berbicara dalam naskah film berikut.',
@@ -1768,11 +1814,22 @@
         autoDetectCharactersFromScript(scriptText);
 
         const localScenes = parseLocally(scriptText);
+        const headingCount = scriptText.split(/\r?\n/).filter(line => isSceneHeadingLine(line.trim())).length;
+        const hasLocalHeadings = headingCount > 0;
+        // Di atas batas ini hasil AI rawan terpotong; heading naskah lebih akurat dan tanpa batas jumlah
+        const AI_SCENE_LIMIT = 60;
+
         let scenes = [];
-        if (scriptText.length <= 20000) {
+        const shouldAskAI = hasLocalHeadings
+          ? (localScenes.length <= AI_SCENE_LIMIT && scriptText.length <= 20000)
+          : scriptText.length <= 200000;
+
+        if (shouldAskAI) {
           setLoading(true, 'Menyusun struktur scene dengan AI...', 22);
           try {
-            scenes = await analyzeScenesWithAI(scriptText, signal, localScenes.length);
+            scenes = hasLocalHeadings
+              ? await analyzeScenesWithAI(scriptText, signal, localScenes.length)
+              : await analyzeScenesInChunks(scriptText, signal);
           } catch (err) {
             if (isAbortError(err)) throw err;
             if (err instanceof ApiError && (err.status === 401 || err.status === 403 || /api key/i.test(err.message))) {
@@ -1783,9 +1840,6 @@
             scenes = [];
           }
         }
-
-        // Heading di naskah adalah acuan jumlah scene; AI hanya boleh mengisi detailnya
-        const hasLocalHeadings = scriptText.split(/\r?\n/).some(line => isSceneHeadingLine(line.trim()));
         if (hasLocalHeadings && scenes.length && scenes.length !== localScenes.length) {
           showToast(
             `AI memberi ${scenes.length} scene, naskah punya ${localScenes.length} heading. Memakai pembagian sesuai naskah.`,
@@ -2036,7 +2090,7 @@
       }
     }
 
-    // Menghasilkan seluruh gambar scene secara bertahap (10 scene per batch)
+    // Menghasilkan seluruh gambar scene secara berurutan tanpa batas jumlah scene
     async function generateAllSceneImages(signal) {
       const total = analyzedScenes.length;
       if (total === 0) return;

@@ -1,0 +1,2031 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ALTO STORY — Script & Storyboard Generator</title>
+  <meta name="description" content="ALTO STORY memecah naskah film menjadi scene dan menghasilkan gambar storyboard sinematik per adegan menggunakan Gemini." />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="color-scheme" content="dark" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%236366f1'/%3E%3Crect x='20' y='38' width='60' height='42' rx='6' fill='%23ffffff'/%3E%3Crect x='20' y='24' width='60' height='14' rx='4' fill='%23c7d2fe'/%3E%3Cpath d='M30 24l8 14M46 24l8 14M62 24l8 14' stroke='%234338ca' stroke-width='4'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', sans-serif;
+      background: radial-gradient(circle at top left, #1e1b4b 0%, #090d16 55%, #05070d 100%);
+      color: #f3f4f6;
+      min-height: 100vh;
+    }
+    .glass {
+      background: rgba(17, 24, 39, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    :focus-visible {
+      outline: 2px solid #818cf8;
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+    @media print {
+      body { background: #fff !important; color: #111 !important; }
+      #toast-container, #settings-panel, #progress-wrapper, header, #form-section,
+      #result-toolbar, #result-summary, #empty-state { display: none !important; }
+      #result-section { display: block !important; }
+      #print-header { display: block !important; margin-bottom: 12px; }
+      #result-scenes > div {
+        break-inside: avoid;
+        page-break-inside: avoid;
+        margin-bottom: 12px;
+        background: #fff !important;
+        border: 1px solid #d4d4d8 !important;
+        box-shadow: none !important;
+        color: #111 !important;
+      }
+      #result-scenes img { max-height: 70vh; object-fit: contain; }
+      #result-scenes .text-gray-400, #result-scenes .text-gray-300 { color: #52525b !important; }
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-indigo-500/30 selection:text-indigo-200">
+  <!-- Notifikasi Toast -->
+  <div id="toast-container" role="status" aria-live="polite" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3 sm:px-0"></div>
+
+  <div class="max-w-4xl mx-auto px-4 py-6 sm:py-10 space-y-6">
+    <!-- Header & Status -->
+    <header class="glass rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-xl">
+      <div>
+        <h1 class="text-xl sm:text-2xl font-extrabold tracking-tight text-white">ALTO STORY</h1>
+        <p class="text-xs sm:text-sm text-gray-400 mt-0.5">Analisis naskah & generate gambar storyboard per scene</p>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <span id="status-badge" role="status" aria-live="polite" class="hidden items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-xs font-semibold">
+          <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i>
+          <span id="status-text">Memproses...</span>
+        </span>
+        <button type="button" id="api-status" onclick="toggleSettings()" aria-expanded="false" aria-controls="settings-panel" title="Koneksi Gemini ditangani otomatis oleh Gemini Canvas" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold transition bg-indigo-500/15 border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/25">
+          <span id="api-status-dot" class="w-2 h-2 rounded-full bg-indigo-400"></span>
+          <span id="api-status-text">Mode canvas</span>
+          <i class="fa-solid fa-gear text-[11px] opacity-70" aria-hidden="true"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- Panel Pengaturan API -->
+    <section id="settings-panel" class="hidden glass rounded-2xl p-5 space-y-4 shadow-xl border border-indigo-400/25">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-extrabold text-white">Pengaturan</h2>
+          <p class="text-xs text-gray-400 mt-0.5">Atur model Gemini dan resolusi gambar storyboard.</p>
+        </div>
+        <button type="button" onclick="closeSettings()" aria-label="Tutup pengaturan" class="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 flex items-center justify-center transition">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/30 border border-white/10 px-3 py-2.5">
+        <p class="text-[11px] leading-relaxed text-gray-300 flex gap-2">
+          <i class="fa-solid fa-wand-magic-sparkles mt-0.5 text-indigo-300" aria-hidden="true"></i>
+          <span>Koneksi Gemini ditangani otomatis oleh Gemini Canvas. Tidak perlu mengisi kunci API manual.</span>
+        </p>
+        <button type="button" onclick="testConnection()" id="test-conn-btn" class="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-gray-200 transition whitespace-nowrap">Uji Koneksi</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="space-y-1.5">
+          <label for="text-model-input" class="block text-[11px] font-bold uppercase tracking-wider text-gray-400">Model Analisis</label>
+          <input id="text-model-input" type="text" spellcheck="false" class="w-full rounded-xl bg-black/45 border border-white/10 focus:border-indigo-400 p-2.5 text-xs text-gray-100 outline-none transition" />
+        </div>
+        <div class="space-y-1.5">
+          <label for="image-model-input" class="block text-[11px] font-bold uppercase tracking-wider text-gray-400">Model Gambar</label>
+          <input id="image-model-input" type="text" spellcheck="false" class="w-full rounded-xl bg-black/45 border border-white/10 focus:border-indigo-400 p-2.5 text-xs text-gray-100 outline-none transition" />
+        </div>
+        <div class="space-y-1.5">
+          <label for="image-size-select" class="block text-[11px] font-bold uppercase tracking-wider text-gray-400">Resolusi Gambar</label>
+          <select id="image-size-select" class="w-full rounded-xl bg-black/45 border border-white/10 focus:border-indigo-400 p-2.5 text-xs text-gray-100 outline-none transition">
+            <option value="1K">1K (cepat)</option>
+            <option value="2K">2K (seimbang)</option>
+            <option value="4K">4K (detail)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex justify-end">
+        <button type="button" onclick="saveSettings()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition shadow-lg shadow-indigo-600/20">Simpan Pengaturan</button>
+      </div>
+    </section>
+
+    <!-- Progress Bar -->
+    <div id="progress-wrapper" class="hidden glass rounded-2xl p-4 space-y-2 border border-indigo-400/25">
+      <div class="flex items-center justify-between gap-3 text-xs font-semibold">
+        <span id="progress-label" class="text-indigo-200 flex items-center gap-2">
+          <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Memproses...
+        </span>
+        <div class="flex items-center gap-2">
+          <span id="progress-percent" class="text-indigo-300 font-extrabold">0%</span>
+          <button type="button" id="stop-btn" onclick="stopProcessing()" class="hidden items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-[11px] font-bold transition">
+            <i class="fa-solid fa-stop" aria-hidden="true"></i> Hentikan
+          </button>
+        </div>
+      </div>
+      <div id="progress-track" role="progressbar" aria-label="Progres pemrosesan" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="w-full h-2.5 rounded-full bg-black/50 overflow-hidden border border-white/10">
+        <div id="progress-bar" class="h-full w-0 bg-gradient-to-r from-indigo-500 via-purple-500 to-emerald-400 transition-all duration-300 rounded-full"></div>
+      </div>
+    </div>
+
+    <!-- Form Utama -->
+    <section id="form-section" class="glass rounded-2xl p-5 sm:p-6 space-y-5 shadow-xl">
+      <!-- 1. Upload File (.TXT / .PDF) + Tombol Cek Pemeran -->
+      <div class="space-y-3">
+        <div id="drop-zone" class="border-2 border-dashed border-white/15 hover:border-indigo-400/50 rounded-2xl p-5 text-center transition bg-black/25">
+          <input type="file" id="file-input" accept=".txt,.pdf,text/plain,application/pdf" class="hidden" onchange="handleFileUpload(event)" />
+          <div class="flex flex-col items-center gap-2">
+            <div class="w-11 h-11 rounded-xl bg-indigo-600/25 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+              <i class="fa-solid fa-file-arrow-up text-lg" aria-hidden="true"></i>
+            </div>
+            <p class="text-sm font-semibold text-white">Upload File Naskah (.TXT atau .PDF)</p>
+            <p id="file-info" role="status" aria-live="polite" class="text-xs text-gray-400">Mendukung format .TXT dan .PDF</p>
+            <label for="file-input" tabindex="0" role="button" onkeydown="handleFilePickerKey(event)" class="mt-1 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer transition shadow-lg shadow-indigo-600/20">
+              <i class="fa-solid fa-folder-open" aria-hidden="true"></i> Pilih File Naskah
+            </label>
+          </div>
+        </div>
+
+        <div class="flex justify-end">
+          <button type="button" onclick="checkCastFromButton()" class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition">
+            <i class="fa-solid fa-users-viewfinder"></i> CEK PEMERAN
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Blok Paste Naskah -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label for="script-textarea" class="text-xs font-bold uppercase tracking-wider text-gray-300">Tempel / Tulis Naskah</label>
+          <span id="script-stats" class="text-[11px] text-gray-400">0 karakter • 0 baris</span>
+        </div>
+        <textarea id="script-textarea" rows="5" placeholder="Tempel naskah film di sini atau upload file .TXT / .PDF di atas..." class="w-full max-h-60 rounded-xl bg-black/45 border border-white/10 focus:border-indigo-400 p-3.5 text-sm text-gray-100 placeholder-gray-500 outline-none transition"></textarea>
+      </div>
+
+      <!-- 3. Pilihan Aspek Rasio -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-gray-300">Aspek Rasio Gambar</span>
+          <span id="ratio-info" class="text-xs text-gray-400">Rasio aktif: <span class="text-indigo-300 font-semibold">16:9</span> (Layar Lebar / Sinematik)</span>
+        </div>
+        <div class="grid grid-cols-4 gap-2" role="group" aria-label="Pilih aspek rasio gambar">
+          <button type="button" data-ratio="16:9" aria-pressed="true" onclick="selectRatio('16:9')" class="ratio-btn py-2.5 rounded-xl text-xs font-bold border transition bg-indigo-600/30 border-indigo-400 text-white">16:9</button>
+          <button type="button" data-ratio="9:16" aria-pressed="false" onclick="selectRatio('9:16')" class="ratio-btn py-2.5 rounded-xl text-xs font-bold border transition bg-white/5 border-white/10 text-gray-300 hover:bg-white/10">9:16</button>
+          <button type="button" data-ratio="1:1" aria-pressed="false" onclick="selectRatio('1:1')" class="ratio-btn py-2.5 rounded-xl text-xs font-bold border transition bg-white/5 border-white/10 text-gray-300 hover:bg-white/10">1:1</button>
+          <button type="button" data-ratio="4:3" aria-pressed="false" onclick="selectRatio('4:3')" class="ratio-btn py-2.5 rounded-xl text-xs font-bold border transition bg-white/5 border-white/10 text-gray-300 hover:bg-white/10">4:3</button>
+        </div>
+      </div>
+
+      <!-- 4. Upload Foto Pemeran -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-gray-300">Foto Referensi Pemeran</span>
+          <span id="cast-count" role="status" aria-live="polite" class="text-xs font-semibold text-emerald-300">0 pemeran • 0 foto terpasang</span>
+        </div>
+        <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-gray-200 cursor-pointer transition">
+          <i class="fa-solid fa-images text-indigo-300"></i> Tambah / Cocokkan Foto Pemeran
+          <input type="file" accept="image/png,image/jpeg,image/webp" multiple class="hidden" aria-label="Tambah atau cocokkan foto pemeran" onchange="handleCastUpload(event)" />
+        </label>
+        <p class="text-[11px] text-gray-500">JPG/PNG/WebP, maksimal 10MB per foto. Foto otomatis dikompres dan dicocokkan dengan nama pemeran. Gambar dibuat berurutan maksimal 10 scene per menit, dan setiap frame memakai frame sebelumnya sebagai acuan kesinambungan.</p>
+        <div id="cast-preview-container" class="hidden grid-cols-2 sm:grid-cols-4 gap-3 pt-1"></div>
+      </div>
+
+      <!-- Tombol Analisis & Generate -->
+      <button type="button" id="analyze-btn" onclick="analyzeScript()" class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-50 text-white text-sm font-extrabold tracking-wide shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2">
+        <i class="fa-solid fa-wand-magic-sparkles"></i> Analisis Naskah Sekarang
+      </button>
+    </section>
+
+    <!-- Bagian Hasil -->
+    <section id="result-section" class="hidden space-y-4">
+      <h2 id="print-header" class="hidden text-lg font-extrabold">ALTO STORY — Storyboard</h2>
+      <div id="result-toolbar" class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="text-xs font-extrabold uppercase tracking-wider text-gray-300">Hasil Storyboard</h2>
+        <button type="button" onclick="printStoryboard()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-gray-200 transition">
+          <i class="fa-solid fa-print" aria-hidden="true"></i> Cetak / Simpan PDF
+        </button>
+      </div>
+      <div id="result-summary" aria-live="polite" class="grid grid-cols-3 gap-3"></div>
+      <div id="result-scenes" class="space-y-4"></div>
+    </section>
+  </div>
+
+  <script>
+    // State utama aplikasi ALTO STORY
+    const STORAGE_KEYS = {
+      config: 'altostory.config.v1',
+      // Kunci lama tetap dibaca agar pengaturan sebelumnya tidak hilang
+      keyLocal: 'altostory.key.v1',
+      keySession: 'altostory.key.session.v1'
+    };
+    const DEFAULT_CONFIG = {
+      textModel: 'gemini-3-flash-preview',
+      imageModel: 'gemini-3.1-flash-image',
+      imageSize: '2K'
+    };
+    const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+    const MAX_REFERENCE_PHOTOS = 4; // total gambar referensi per scene (foto pemeran + frame sebelumnya)
+    const MAX_REFERENCE_DIMENSION = 1024;
+    const IMAGE_RATE_LIMIT = 10; // maksimum 10 gambar per menit
+    const IMAGE_RATE_WINDOW_MS = 60000;
+    let imageRequestTimes = [];
+
+    let selectedRatio = '16:9';
+    let castMembers = []; // { id, name, imageBase64, mimeType, fileName, manual }
+    let analyzedScenes = []; // { number, title, location, time, mood, characters, description, dialogue, imageUrl, loading, error }
+    let isBusy = false;
+    let appConfig = { ...DEFAULT_CONFIG };
+    let apiKey = '';
+    let apiKeyStatus = 'canvas'; // canvas | saved | ok | error
+    let abortController = null;
+    let stopRequested = false;
+
+    const RATIO_LABELS = {
+      '16:9': '(Layar Lebar / Sinematik)',
+      '9:16': '(Potret / Vertikal)',
+      '1:1': '(Persegi / 1:1)',
+      '4:3': '(Standar / 4:3)'
+    };
+
+    // Menampilkan notifikasi toast non-blocking
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const palette = {
+        info: 'bg-indigo-950/90 border-indigo-400/40 text-indigo-100',
+        success: 'bg-emerald-950/90 border-emerald-400/40 text-emerald-100',
+        warn: 'bg-amber-950/90 border-amber-400/40 text-amber-100',
+        error: 'bg-rose-950/90 border-rose-400/40 text-rose-100'
+      };
+      const icons = {
+        info: 'fa-circle-info text-indigo-300',
+        success: 'fa-circle-check text-emerald-300',
+        warn: 'fa-triangle-exclamation text-amber-300',
+        error: 'fa-circle-xmark text-rose-300'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl border text-xs font-semibold shadow-2xl transition-all duration-300 ${palette[type] || palette.info}`;
+      toast.innerHTML = `
+        <i class="fa-solid ${icons[type] || icons.info} mt-0.5 text-sm shrink-0"></i>
+        <span class="leading-relaxed">${escapeHtml(message)}</span>
+      `;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-6px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3600);
+    }
+
+    // Escape HTML agar aman dari injeksi karakter khusus
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // ===== Pengaturan =====
+    // Gemini Canvas menyuntikkan akses Gemini otomatis; kunci manual hanya dipakai bila memang tersedia
+    function resolveApiKey() {
+      try {
+        const env = (typeof process !== 'undefined' && process && process.env) ? process.env : {};
+        const win = typeof window !== 'undefined' ? window : {};
+        const meta = document.querySelector('meta[name="gemini-api-key"], meta[name="api-key"]');
+        const candidates = [
+          env.API_KEY,
+          env.GEMINI_API_KEY,
+          env.GOOGLE_API_KEY,
+          win.API_KEY,
+          win.GEMINI_API_KEY,
+          win.__API_KEY__,
+          win.__GEMINI_API_KEY__,
+          meta ? meta.content : '',
+          localStorage.getItem(STORAGE_KEYS.keyLocal),
+          sessionStorage.getItem(STORAGE_KEYS.keySession)
+        ];
+        for (const value of candidates) {
+          if (typeof value !== 'string') continue;
+          const trimmed = value.trim();
+          if (trimmed && !/^(undefined|null|false|none)$/i.test(trimmed)) return trimmed;
+        }
+      } catch (_) { /* akses storage bisa diblokir */ }
+      return '';
+    }
+
+    function loadSettings() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.config);
+        if (raw) appConfig = { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
+      } catch (_) {
+        appConfig = { ...DEFAULT_CONFIG };
+      }
+
+      apiKey = resolveApiKey();
+      apiKeyStatus = apiKey ? 'saved' : 'canvas';
+
+      const textModelInput = document.getElementById('text-model-input');
+      const imageModelInput = document.getElementById('image-model-input');
+      const imageSizeSelect = document.getElementById('image-size-select');
+
+      if (textModelInput) textModelInput.value = appConfig.textModel;
+      if (imageModelInput) imageModelInput.value = appConfig.imageModel;
+      if (imageSizeSelect) imageSizeSelect.value = appConfig.imageSize;
+
+      updateApiStatus();
+    }
+
+    function saveSettings() {
+      const textModelInput = document.getElementById('text-model-input');
+      const imageModelInput = document.getElementById('image-model-input');
+      const imageSizeSelect = document.getElementById('image-size-select');
+
+      appConfig = {
+        textModel: (textModelInput?.value.trim() || DEFAULT_CONFIG.textModel),
+        imageModel: (imageModelInput?.value.trim() || DEFAULT_CONFIG.imageModel),
+        imageSize: imageSizeSelect?.value || DEFAULT_CONFIG.imageSize
+      };
+      apiKey = resolveApiKey();
+      apiKeyStatus = apiKey ? 'saved' : 'canvas';
+
+      try {
+        localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(appConfig));
+      } catch (_) {
+        showToast('Pengaturan tidak dapat disimpan di browser ini.', 'warn');
+      }
+
+      updateApiStatus();
+      closeSettings();
+      showToast('Pengaturan disimpan.', 'success');
+    }
+
+    function updateApiStatus() {
+      const btn = document.getElementById('api-status');
+      const text = document.getElementById('api-status-text');
+      const dot = document.getElementById('api-status-dot');
+      if (!btn || !text || !dot) return;
+
+      const states = {
+        canvas: {
+          btn: 'bg-indigo-500/15 border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/25',
+          dot: 'bg-indigo-400',
+          label: 'Mode canvas',
+          title: 'Koneksi Gemini ditangani otomatis oleh Gemini Canvas'
+        },
+        saved: {
+          btn: 'bg-indigo-500/15 border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/25',
+          dot: 'bg-indigo-400',
+          label: 'Kunci terdeteksi',
+          title: 'Kunci API dari lingkungan canvas terdeteksi'
+        },
+        ok: {
+          btn: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200 hover:bg-emerald-500/25',
+          dot: 'bg-emerald-400',
+          label: 'Gemini siap',
+          title: 'Koneksi Gemini berhasil — buka pengaturan'
+        },
+        error: {
+          btn: 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25',
+          dot: 'bg-rose-400',
+          label: 'Gemini bermasalah',
+          title: 'Koneksi Gemini gagal — coba Uji Koneksi'
+        }
+      };
+      const state = states[apiKeyStatus] || states.canvas;
+      btn.className = `inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-semibold transition ${state.btn}`;
+      dot.className = `w-2 h-2 rounded-full ${state.dot}`;
+      text.textContent = state.label;
+      btn.title = state.title;
+    }
+
+    function openSettings() {
+      const panel = document.getElementById('settings-panel');
+      const btn = document.getElementById('api-status');
+      if (!panel) return;
+      panel.classList.remove('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'true');
+      document.getElementById('text-model-input')?.focus({ preventScroll: false });
+    }
+
+    function closeSettings() {
+      const panel = document.getElementById('settings-panel');
+      const btn = document.getElementById('api-status');
+      if (!panel) return;
+      panel.classList.add('hidden');
+      if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleSettings() {
+      const panel = document.getElementById('settings-panel');
+      if (!panel) return;
+      if (panel.classList.contains('hidden')) openSettings();
+      else closeSettings();
+    }
+
+    async function testConnection() {
+      const testBtn = document.getElementById('test-conn-btn');
+      const originalLabel = testBtn ? testBtn.textContent : '';
+      if (testBtn) {
+        testBtn.disabled = true;
+        testBtn.textContent = 'Menguji...';
+      }
+
+      try {
+        await requestJson('/models?pageSize=1', { method: 'GET', key: apiKey });
+        apiKeyStatus = 'ok';
+        showToast('Koneksi Gemini berhasil.', 'success');
+      } catch (err) {
+        apiKeyStatus = 'error';
+        showToast(`Koneksi Gemini gagal: ${err.message}`, 'error');
+      } finally {
+        updateApiStatus();
+        if (testBtn) {
+          testBtn.disabled = false;
+          testBtn.textContent = originalLabel || 'Uji Koneksi';
+        }
+      }
+    }
+
+    function handleFilePickerKey(event) {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      document.getElementById('file-input')?.click();
+    }
+
+    let progressHideTimer = null;
+
+    function scheduleProgressHide(delay = 900) {
+      if (progressHideTimer) clearTimeout(progressHideTimer);
+      progressHideTimer = setTimeout(() => {
+        progressHideTimer = null;
+        setLoading(false, '', 0);
+      }, delay);
+    }
+
+    // Mengatur indikator status & progress bar (0% - 100%)
+    function setLoading(active, label = 'Memproses...', percent = 0) {
+      if (active && progressHideTimer) {
+        clearTimeout(progressHideTimer);
+        progressHideTimer = null;
+      }
+      isBusy = active;
+      const badge = document.getElementById('status-badge');
+      const statusText = document.getElementById('status-text');
+      const wrapper = document.getElementById('progress-wrapper');
+      const progLabel = document.getElementById('progress-label');
+      const progPercent = document.getElementById('progress-percent');
+      const progBar = document.getElementById('progress-bar');
+      const progTrack = document.getElementById('progress-track');
+      const stopBtn = document.getElementById('stop-btn');
+      const analyzeBtn = document.getElementById('analyze-btn');
+
+      const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+
+      if (badge && statusText) {
+        if (active) {
+          badge.classList.remove('hidden');
+          badge.classList.add('inline-flex');
+          statusText.textContent = `${label} (${clamped}%)`;
+        } else {
+          badge.classList.add('hidden');
+          badge.classList.remove('inline-flex');
+        }
+      }
+
+      if (wrapper && progLabel && progPercent && progBar) {
+        if (active || clamped > 0) {
+          wrapper.classList.remove('hidden');
+          progLabel.innerHTML = `<i class="fa-solid ${active ? 'fa-circle-notch fa-spin' : 'fa-check-circle text-emerald-400'}" aria-hidden="true"></i> ${escapeHtml(label)}`;
+          progPercent.textContent = `${clamped}%`;
+          progBar.style.width = `${clamped}%`;
+        } else {
+          wrapper.classList.add('hidden');
+          progBar.style.width = '0%';
+        }
+      }
+
+      if (progTrack) progTrack.setAttribute('aria-valuenow', String(clamped));
+
+      if (stopBtn) {
+        stopBtn.classList.toggle('hidden', !active);
+        stopBtn.classList.toggle('inline-flex', active);
+        stopBtn.disabled = !active || stopRequested;
+      }
+
+      if (analyzeBtn) {
+        analyzeBtn.disabled = active;
+      }
+    }
+
+    // Menghentikan proses analisis/generate yang sedang berjalan
+    function stopProcessing() {
+      if (!isBusy) return;
+      stopRequested = true;
+      if (abortController) abortController.abort();
+      const progLabel = document.getElementById('progress-label');
+      if (progLabel) progLabel.textContent = 'Menghentikan...';
+      showToast('Menghentikan proses...', 'warn');
+    }
+
+    function sleep(ms, signal) {
+      return new Promise((resolve, reject) => {
+        if (signal && signal.aborted) {
+          reject(new DOMException('Dibatalkan', 'AbortError'));
+          return;
+        }
+        const timer = setTimeout(() => {
+          if (signal) signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        function onAbort() {
+          clearTimeout(timer);
+          reject(new DOMException('Dibatalkan', 'AbortError'));
+        }
+        if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+
+    // Menjaga laju pembuatan gambar maksimal 10 per menit (jeda minimal 6 detik per scene)
+    async function waitForImageSlot(signal, onWait) {
+      const minGapMs = Math.ceil(IMAGE_RATE_WINDOW_MS / IMAGE_RATE_LIMIT);
+
+      while (true) {
+        if (signal && signal.aborted) throw new DOMException('Dibatalkan', 'AbortError');
+
+        const now = Date.now();
+        imageRequestTimes = imageRequestTimes.filter(time => now - time < IMAGE_RATE_WINDOW_MS);
+        const lastStart = imageRequestTimes.length ? imageRequestTimes[imageRequestTimes.length - 1] : 0;
+        const waitByGap = imageRequestTimes.length ? lastStart + minGapMs - now : 0;
+        const waitByWindow = imageRequestTimes.length >= IMAGE_RATE_LIMIT
+          ? imageRequestTimes[0] + IMAGE_RATE_WINDOW_MS - now
+          : 0;
+        const wait = Math.max(0, waitByGap, waitByWindow);
+
+        if (wait <= 0) {
+          imageRequestTimes.push(now);
+          return;
+        }
+
+        if (onWait) onWait(Math.ceil(wait / 1000));
+        await sleep(Math.min(wait, 1000), signal);
+      }
+    }
+
+    // Memperbarui statistik jumlah karakter & baris naskah
+    function updateScriptStats() {
+      const textarea = document.getElementById('script-textarea');
+      const stats = document.getElementById('script-stats');
+      if (!textarea || !stats) return;
+      const text = textarea.value || '';
+      const chars = text.length;
+      const lines = chars === 0 ? 0 : text.split(/\r?\n/).length;
+      stats.textContent = `${chars.toLocaleString('id-ID')} karakter • ${lines.toLocaleString('id-ID')} baris`;
+    }
+
+    // Memilih aspek rasio gambar
+    function selectRatio(ratio) {
+      selectedRatio = ratio;
+      document.querySelectorAll('.ratio-btn').forEach(btn => {
+        const active = btn.dataset.ratio === ratio;
+        btn.setAttribute('aria-pressed', String(active));
+        btn.className = active
+          ? 'ratio-btn py-2.5 rounded-xl text-xs font-bold border transition bg-indigo-600/30 border-indigo-400 text-white'
+          : 'ratio-btn py-2.5 rounded-xl text-xs font-bold border transition bg-white/5 border-white/10 text-gray-300 hover:bg-white/10';
+      });
+      const ratioInfo = document.getElementById('ratio-info');
+      if (ratioInfo) {
+        ratioInfo.innerHTML = `Rasio aktif: <span class="text-indigo-300 font-semibold">${escapeHtml(ratio)}</span> ${escapeHtml(RATIO_LABELS[ratio] || '')}`;
+      }
+      // Perbarui bingkai kartu yang sudah tampil tanpa memanggil ulang API
+      if (analyzedScenes.length) renderResultsSection();
+    }
+
+    // Membaca file sebagai ArrayBuffer
+    function readFileAsArrayBuffer(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('Gagal membaca file dari perangkat.'));
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    // Mengekstrak teks dari file PDF menggunakan PDF.js
+    async function extractTextFromPdf(file) {
+      if (!window.pdfjsLib || typeof window.pdfjsLib.getDocument !== 'function') {
+        throw new Error('Pustaka pembaca PDF belum siap. Silakan muat ulang halaman.');
+      }
+      const buffer = await readFileAsArrayBuffer(file);
+      const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+      let fullText = '';
+
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        setLoading(true, `Membaca PDF halaman ${pageNum}/${pdf.numPages}...`, (pageNum / pdf.numPages) * 45);
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+        let lastY = null;
+        let pageText = '';
+
+        for (const item of content.items) {
+          if (typeof item.str !== 'string') continue;
+          const y = item.transform ? item.transform[5] : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+            pageText += '\n';
+          } else if (pageText && !pageText.endsWith(' ') && !pageText.endsWith('\n')) {
+            pageText += ' ';
+          }
+          pageText += item.str;
+          lastY = y;
+        }
+        fullText += pageText.trim() + '\n\n';
+      }
+
+      return fullText.trim();
+    }
+
+    // Menangani upload file .TXT atau .PDF (dari input maupun drag & drop)
+    async function processUploadedFile(file) {
+      if (!file) return;
+      if (isBusy) {
+        showToast('Tunggu proses yang sedang berjalan selesai terlebih dahulu.', 'warn');
+        return;
+      }
+
+      abortController = new AbortController();
+      stopRequested = false;
+      const signal = abortController.signal;
+
+      const fileName = file.name || 'naskah';
+      const lowerName = fileName.toLowerCase();
+      const fileInfo = document.getElementById('file-info');
+      const textarea = document.getElementById('script-textarea');
+
+      const MAX_SCRIPT_FILE_BYTES = 25 * 1024 * 1024;
+      if (file.size > MAX_SCRIPT_FILE_BYTES) {
+        showToast('Ukuran file naskah maksimal 25MB.', 'warn');
+        return;
+      }
+
+      try {
+        let extractedText = '';
+        if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
+          extractedText = await extractTextFromPdf(file);
+        } else if (lowerName.endsWith('.txt') || file.type === 'text/plain' || !file.type) {
+          setLoading(true, 'Membaca file TXT...', 35);
+          const buffer = await readFileAsArrayBuffer(file);
+          extractedText = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
+        } else {
+          showToast('Hanya file .TXT atau .PDF yang didukung.', 'warn');
+          setLoading(false, '', 0);
+          return;
+        }
+
+        if (!extractedText || !extractedText.trim()) {
+          showToast('File naskah kosong atau tidak memiliki teks yang dapat dibaca.', 'warn');
+          setLoading(false, '', 0);
+          return;
+        }
+
+        if (textarea) {
+          textarea.value = extractedText.trim();
+          updateScriptStats();
+        }
+        if (fileInfo) {
+          fileInfo.textContent = `File aktif: ${fileName} (${extractedText.trim().length.toLocaleString('id-ID')} karakter)`;
+        }
+
+        setLoading(true, 'Mendeteksi daftar pemeran...', 60);
+        const localNames = detectLocalCastNames(extractedText);
+        let castCount = setCastMembers(localNames);
+
+        {
+          try {
+            setLoading(true, 'Memverifikasi nama & jumlah pemeran dengan AI...', 72);
+            const aiNames = await extractCastWithAI(extractedText, signal);
+            if (aiNames.length) castCount = setCastMembers([...aiNames, ...localNames]);
+          } catch (err) {
+            if (isAbortError(err)) {
+              setLoading(false, 'Dihentikan', 0);
+              showToast('Verifikasi pemeran dihentikan; memakai deteksi lokal.', 'warn');
+              return;
+            }
+            if (err instanceof ApiError && (err.status === 401 || err.status === 403 || /api key/i.test(err.message))) {
+              apiKeyStatus = 'error';
+              updateApiStatus();
+            }
+            showToast('Verifikasi pemeran via AI gagal; memakai deteksi lokal.', 'warn');
+          }
+        }
+
+        setLoading(false, 'Naskah berhasil dimuat', 100);
+        scheduleProgressHide(900);
+
+        showToast(
+          `Berhasil memuat "${fileName}" — ${castCount} pemeran terdeteksi.`,
+          castCount > 0 ? 'success' : 'warn'
+        );
+      } catch (err) {
+        if (isAbortError(err)) {
+          setLoading(false, 'Dihentikan', 0);
+          showToast('Proses upload dihentikan.', 'warn');
+          return;
+        }
+        setLoading(false, '', 0);
+        showToast(err.message || 'Gagal memproses file naskah.', 'error');
+      } finally {
+        abortController = null;
+      }
+    }
+
+    function handleFileUpload(event) {
+      const file = event && event.target && event.target.files ? event.target.files[0] : null;
+      if (file) {
+        processUploadedFile(file);
+      }
+      if (event && event.target) {
+        event.target.value = '';
+      }
+    }
+
+    // Memecah naskah secara lokal menjadi beberapa scene (tidak pernah 0 atau menggabung paksa)
+    const NARRATIVE_VERB_REGEX = /\b(MEMANDANG|MENATAP|MELIHAT|BERJALAN|BERLARI|DUDUK|BERDIRI|MASUK|KELUAR|MEMBUKA|MENUTUP|MENGAMBIL|MELETAKKAN|BERKATA|BERTANYA|MENJAWAB|BERTERIAK|BERBISIK|TERSENYUM|MENANGIS|MENGHAMPIRI|MENUNGGU|MENDENGAR|MERASA|MENGIRA|MENGATAKAN|MENJELASKAN|MEMEGANG|MENYALAKAN|MEMATIKAN|MENGENDARAI|NAIK|TURUN|MUNCUL|MENGHILANG|TERJATUH|JATUH|TERKEJUT|MENOLEH|MENUNJUK|MEMBERI|MENERIMA)\b/i;
+
+    // Istilah yang bukan nama pemeran (transisi, label teknis, penanda adegan)
+    const NON_ROLE_TERMS = new Set([
+      'INT', 'EXT', 'INT/EXT', 'I/E', 'PAGI', 'SIANG', 'SORE', 'MALAM', 'SENJA', 'DINIHARI',
+      'SCENE', 'SC', 'ADEGAN', 'BABAK', 'LOKASI', 'WAKTU', 'SUASANA', 'DESKRIPSI', 'DIALOG',
+      'NARASI', 'CATATAN', 'NOTE', 'JUDUL', 'GENRE', 'DURASI', 'KAMERA', 'SHOT', 'ANGLE',
+      'AKSI', 'REAKSI', 'TRANSISI', 'KARAKTER', 'PEMERAN', 'TOKOH',
+      'CUT TO', 'FADE IN', 'FADE OUT', 'FADE TO BLACK', 'DISSOLVE TO', 'SMASH CUT', 'MATCH CUT',
+      'JUMP CUT', 'TIME CUT', 'TITLE CARD', 'TITLE', 'SUPER', 'CHYRON', 'SUBTITLE', 'CAPTION',
+      'MONTAGE', 'INSERT', 'POV', 'FLASHBACK', 'FLASH FORWARD', 'INTERCUT', 'BACK TO',
+      'THE END', 'END', 'CONTINUED', 'PREVIOUSLY', 'NEXT', 'LATER', 'CONTINUOUS',
+      'SUARA', 'SFX', 'BGM', 'VO', 'OFF', 'ON', 'BERSAMBUNG', 'LANJUTAN', 'SEBELUMNYA'
+    ]);
+
+    function parseLocally(rawText) {
+      const clean = String(rawText || '').replace(/\r\n/g, '\n').trim();
+      if (!clean) return [];
+
+      const lines = clean.split('\n');
+      const sceneHeaderRegex = /^(?:(?:INT\.?|EXT\.?|INT\/EXT\.?|I\/E\.?)\s+.+|(?:SCENE|SC\.?|ADEGAN|BABAK|ACT|SEQ|EPS)\s*#?\s*\d+.*|(?:={3,}|-{3,}).*|\d{1,3}\s*[\.\-\)]\s+(?:INT\.?|EXT\.?|[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-ÿ\s]{2,}))$/i;
+
+      const rawBlocks = [];
+      let currentLines = [];
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (sceneHeaderRegex.test(trimmed) && currentLines.some(l => l.trim().length > 0)) {
+          rawBlocks.push(currentLines.join('\n').trim());
+          currentLines = [line];
+        } else {
+          currentLines.push(line);
+        }
+      }
+      if (currentLines.some(l => l.trim().length > 0)) {
+        rawBlocks.push(currentLines.join('\n').trim());
+      }
+
+      // Jika hanya 1 blok dan teks cukup panjang, pecah per paragraf atau per 6 baris
+      let blocks = rawBlocks.filter(Boolean);
+      if (blocks.length <= 1 && lines.length > 6) {
+        const paras = clean.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+        if (paras.length > 1) {
+          blocks = paras;
+        } else {
+          blocks = [];
+          for (let i = 0; i < lines.length; i += 6) {
+            const chunk = lines.slice(i, i + 6).join('\n').trim();
+            if (chunk) blocks.push(chunk);
+          }
+        }
+      }
+
+      const stopWords = new Set([...NON_ROLE_TERMS,
+        'LALU', 'KEMUDIAN', 'TIBA', 'TIBA-TIBA', 'SETELAH', 'SEMENTARA', 'DALAM', 'DI', 'KE',
+        'YANG', 'DAN', 'DENGAN', 'UNTUK', 'PADA', 'SAAT', 'MEREKA', 'KITA', 'AKU', 'SAYA', 'KAMU', 'DIA'
+      ]);
+
+      const isNonRoleLabel = (candidate) => {
+        const raw = String(candidate || '').trim();
+        const up = raw.toUpperCase();
+        if (!raw || raw.length < 2 || raw.length > 22) return true;
+        // Nama pemeran maksimal 3 kata dan tidak mengandung angka
+        if (/\d/.test(raw)) return true;
+        const words = raw.split(/\s+/).filter(Boolean);
+        if (words.length < 1 || words.length > 3) return true;
+        if (NARRATIVE_VERB_REGEX.test(up)) return true;
+        if (stopWords.has(up)) return true;
+        if (/^(INT|EXT|INT\/EXT|SCENE|SC\s*\d+|ADEGAN|BABAK|LOKASI|WAKTU|SUASANA|DESKRIPSI|DIALOG|NARASI|CATATAN|KAMERA|SHOT|EPS\s*\d+|AKSI|REAKSI|TRANSISI|KARAKTER|PEMERAN|TOKOH)\b/i.test(up)) {
+          return true;
+        }
+        return false;
+      };
+
+      return blocks.map((block, idx) => {
+        const bLines = block.split('\n').map(l => l.trim()).filter(Boolean);
+        const firstLine = bLines[0] || `Adegan ${idx + 1}`;
+        const charsInBlock = new Set();
+        const dialogues = [];
+
+        for (let i = 0; i < bLines.length; i++) {
+          const l = bLines[i];
+          // Format "NAMA PERAN: dialog" (bagian setelah titik dua wajib ada agar bukan label/narasi)
+          const colonMatch = l.match(/^([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-ÿ\s\.\-]{1,22})(?:\s*\([^)]*\))?\s*:\s+(.+)$/);
+          if (colonMatch) {
+            const cand = colonMatch[1].trim().replace(/\.+$/, '');
+            if (!isNonRoleLabel(cand)) {
+              const roleName = toTitleCase(cand);
+              charsInBlock.add(roleName);
+              dialogues.push(`${roleName}: ${colonMatch[2].trim()}`);
+              continue;
+            }
+          }
+
+          // Format skenario "NAMA PERAN" huruf besar di baris tersendiri diikuti baris dialog
+          const allCapsMatch = l.match(/^[A-ZÀ-ÖØ-Þ\s\.\-]{2,22}$/);
+          if (allCapsMatch && l === l.toUpperCase()) {
+            const cleaned = l.replace(/\s*\(.*?\)\s*/g, '').trim().replace(/\.+$/, '');
+            const nextLine = bLines[i + 1] || '';
+            const nextIsCaps = nextLine && nextLine === nextLine.toUpperCase() && /^[A-ZÀ-ÖØ-Þ\s\.\-]{2,22}$/.test(nextLine);
+            if (!isNonRoleLabel(cleaned) && nextLine && !nextIsCaps) {
+              const roleName = toTitleCase(cleaned);
+              charsInBlock.add(roleName);
+              dialogues.push(`${roleName}: ${nextLine}`);
+            }
+          }
+        }
+
+        // Ekstrak lokasi & waktu dari baris pertama jika ada
+        let location = 'Lokasi Naskah';
+        let time = 'Siang';
+        const locTimeMatch = firstLine.match(/^(?:INT\.?|EXT\.?|INT\/EXT\.?)\s+(.+?)(?:\s*[-–—]\s*(PAGI|SIANG|SORE|MALAM|SENJA|DINIHARI|CONTINUOUS|LATER).*)$/i);
+        if (locTimeMatch) {
+          location = locTimeMatch[1].trim();
+          time = toTitleCase(locTimeMatch[2].trim());
+        } else {
+          const timeHit = block.match(/\b(PAGI|SIANG|SORE|MALAM|SENJA|DINIHARI)\b/i);
+          if (timeHit) time = toTitleCase(timeHit[1]);
+        }
+
+        return {
+          number: idx + 1,
+          title: `SC${idx + 1}`,
+          location,
+          time,
+          mood: 'Sinematik',
+          characters: Array.from(charsInBlock),
+          description: block.slice(0, 400),
+          dialogue: dialogues.slice(0, 4).join(' | '),
+          imageUrl: '',
+          loading: false,
+          error: '',
+          errorStatus: 0
+        };
+      });
+    }
+
+    function toTitleCase(str) {
+      const value = String(str || '').trim();
+      if (!value) return '';
+      const isAllCaps = value === value.toUpperCase();
+      const isAllLower = value === value.toLowerCase();
+      if (!isAllCaps && !isAllLower) return value;
+      const shortAcronyms = new Set(
+        value.split(/\s+/).filter(w => w.length <= 2 && /^[A-Z]+$/.test(w))
+      );
+      return value
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map(w => (shortAcronyms.has(w.toUpperCase()) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)))
+        .join(' ');
+    }
+
+    // Membersihkan nama pemeran hasil AI/lokal dari label generik
+    function sanitizeCastNames(list) {
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      const seen = new Set();
+
+      for (const raw of list) {
+        if (typeof raw !== 'string') continue;
+        const name = raw
+          .replace(/\s*\(.*?\)\s*/g, ' ')
+          .replace(/[\s:\-–—]+$/, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        if (!name || name.length < 2 || name.length > 40) continue;
+        if (/^(char|character|karakter|pemeran|tokoh|cast|actor|aktris|scene|adegan|shot)[\s\-_#]*(\d+|[a-z])?$/i.test(name)) continue;
+        if (NON_ROLE_TERMS.has(name.toUpperCase())) continue;
+        if (NARRATIVE_VERB_REGEX.test(name)) continue;
+
+        const clean = toTitleCase(name);
+        const key = clean.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(clean);
+      }
+      return out.slice(0, 50);
+    }
+
+    // Mengganti daftar pemeran tanpa menghilangkan foto yang sudah dipasang
+    function setCastMembers(names) {
+      const existingByName = new Map();
+      for (const member of castMembers) {
+        if (member.name) existingByName.set(member.name.toLowerCase(), member);
+      }
+
+      const rebuilt = [];
+      const seen = new Set();
+
+      const push = (rawName, prev) => {
+        const name = toTitleCase(String(rawName || '').trim());
+        const key = name.toLowerCase();
+        if (!name || seen.has(key) || rebuilt.length >= 50) return;
+        seen.add(key);
+        rebuilt.push({
+          id: `CAST-${String(rebuilt.length + 1).padStart(3, '0')}`,
+          name,
+          imageBase64: prev?.imageBase64 || '',
+          mimeType: prev?.mimeType || '',
+          fileName: prev?.fileName || '',
+          manual: Boolean(prev?.manual)
+        });
+      };
+
+      for (const rawName of sanitizeCastNames(names || [])) {
+        push(rawName, existingByName.get(rawName.toLowerCase()));
+      }
+
+      // Pertahankan pemeran manual atau yang sudah punya foto
+      for (const prev of castMembers) {
+        if (!prev.name) continue;
+        if (!prev.manual && !prev.imageBase64) continue;
+        push(prev.name, prev);
+      }
+
+      castMembers = rebuilt;
+      renderCastPreviews();
+      return castMembers.length;
+    }
+
+    // Deteksi nama pemeran secara lokal dari pola dialog naskah
+    function detectLocalCastNames(scriptText) {
+      const scenes = parseLocally(scriptText);
+      const foundNames = [];
+      const seenLower = new Set();
+
+      const nonRoleExact = NON_ROLE_TERMS;
+
+      const addName = (raw) => {
+        const stripped = String(raw || '')
+          .replace(/\s*\(.*?\)\s*/g, ' ')
+          .replace(/\.+$/, '')
+          .trim();
+        const up = stripped.toUpperCase();
+        const words = stripped.split(/\s+/).filter(Boolean);
+        if (!stripped || stripped.length < 2 || stripped.length > 22) return;
+        if (/\d/.test(stripped)) return;
+        if (words.length < 1 || words.length > 3) return;
+        if (NARRATIVE_VERB_REGEX.test(up)) return;
+        if (nonRoleExact.has(up)) return;
+        if (/^(INT|EXT|INT\/EXT|SCENE|SC\s*\d+|ADEGAN|BABAK|LOKASI|WAKTU|SUASANA|DESKRIPSI|DIALOG|NARASI|CATATAN|KAMERA|SHOT|EPS\s*\d+|AKSI|REAKSI|TRANSISI|KARAKTER|PEMERAN|TOKOH)\b/i.test(up)) {
+          return;
+        }
+
+        const clean = toTitleCase(stripped);
+        const key = clean.toLowerCase();
+        if (!seenLower.has(key)) {
+          seenLower.add(key);
+          foundNames.push(clean);
+        }
+      };
+
+      for (const scene of scenes) {
+        if (Array.isArray(scene.characters)) scene.characters.forEach(addName);
+      }
+
+      // Pemindaian pola dialog "Nama Peran: kalimat" di seluruh naskah
+      const lines = String(scriptText || '').split(/\r?\n/);
+      for (const line of lines) {
+        const match = line.trim().match(/^([A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÖØ-ÿ\s\.\-]{1,22})(?:\s*\([^)]*\))?\s*:\s+\S+/);
+        if (match) addName(match[1]);
+      }
+
+      return sanitizeCastNames(foundNames);
+    }
+
+    function autoDetectCharactersFromScript(scriptText) {
+      return setCastMembers(detectLocalCastNames(scriptText));
+    }
+
+    // Tombol CEK PEMERAN
+    async function checkCastFromButton() {
+      const textarea = document.getElementById('script-textarea');
+      const text = textarea ? textarea.value.trim() : '';
+      if (!text) {
+        showToast('Silakan upload file (.TXT / .PDF) atau tempel naskah terlebih dahulu.', 'warn');
+        return;
+      }
+      if (isBusy) {
+        showToast('Tunggu proses yang sedang berjalan selesai terlebih dahulu.', 'warn');
+        return;
+      }
+
+      const localNames = detectLocalCastNames(text);
+      let total = setCastMembers(localNames);
+
+      {
+        stopRequested = false;
+        abortController = new AbortController();
+        setLoading(true, 'Mencari nama pemeran dengan AI...', 45);
+        try {
+          const aiNames = await extractCastWithAI(text, abortController.signal);
+          if (aiNames.length) total = setCastMembers([...aiNames, ...localNames]);
+          setLoading(false, 'Pemeran terdeteksi', 100);
+        } catch (err) {
+          if (isAbortError(err)) {
+            setLoading(false, 'Dihentikan', 0);
+            showToast('Pemeriksaan pemeran dihentikan.', 'warn');
+            return;
+          }
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403 || /api key/i.test(err.message))) {
+            apiKeyStatus = 'error';
+            updateApiStatus();
+          }
+          setLoading(false, '', 0);
+          showToast('Pemeran dideteksi secara lokal (AI tidak tersedia).', 'warn');
+        } finally {
+          abortController = null;
+          stopRequested = false;
+          scheduleProgressHide(800);
+        }
+      }
+
+      if (total > 0) {
+        showToast(`Ditemukan ${total} pemeran. Slot foto pemeran sudah diperbarui.`, 'success');
+      } else {
+        showToast('Tidak ada nama pemeran yang terdeteksi. Tambahkan pemeran secara manual lewat "Tambah / Cocokkan Foto Pemeran".', 'warn');
+      }
+    }
+
+    // Merender daftar pemeran & slot upload foto
+    function renderCastPreviews() {
+      const container = document.getElementById('cast-preview-container');
+      const countEl = document.getElementById('cast-count');
+      const uploadedCount = castMembers.filter(c => Boolean(c.imageBase64)).length;
+
+      if (countEl) {
+        countEl.textContent = `${castMembers.length} pemeran • ${uploadedCount} foto terpasang`;
+      }
+      updateSummary();
+
+      if (!container) return;
+
+      if (castMembers.length === 0) {
+        container.classList.add('hidden');
+        container.classList.remove('grid');
+        container.innerHTML = '';
+        return;
+      }
+
+      container.classList.remove('hidden');
+      container.classList.add('grid');
+
+      container.innerHTML = castMembers.map((member, idx) => `
+        <div class="rounded-xl bg-black/40 border ${member.imageBase64 ? 'border-emerald-400/35' : 'border-white/10'} p-2.5 flex flex-col gap-2">
+          <div class="relative aspect-square rounded-lg bg-white/5 overflow-hidden flex items-center justify-center border border-white/5">
+            ${
+              member.imageBase64
+                ? `<img src="data:${escapeHtml(member.mimeType)};base64,${escapeHtml(member.imageBase64)}" alt="${escapeHtml(member.name)}" class="w-full h-full object-cover" />`
+                : `<div class="text-center p-2 text-gray-500"><i class="fa-solid fa-user text-xl mb-1 block"></i><span class="text-[10px]">Belum ada foto</span></div>`
+            }
+            <span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[10px] font-bold text-indigo-200">#${idx + 1}</span>
+            ${
+              member.imageBase64
+                ? `<button type="button" onclick="removeCastPhoto(${idx})" title="Hapus foto" aria-label="Hapus foto ${escapeHtml(member.name)}" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] flex items-center justify-center shadow">
+                    <i class="fa-solid fa-xmark"></i>
+                   </button>`
+                : ''
+            }
+          </div>
+          <input type="text" value="${escapeHtml(member.name)}" placeholder="Nama pemeran" aria-label="Nama pemeran ${idx + 1}" maxlength="40" onchange="updateCastName(${idx}, this.value)" class="w-full px-2 py-1.5 rounded-lg bg-white/5 border border-white/10 focus:border-indigo-400 text-xs font-semibold text-white outline-none" />
+          <label class="w-full py-1.5 px-2 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/30 text-indigo-200 text-[11px] font-bold text-center cursor-pointer transition">
+            <i class="fa-solid fa-upload mr-1"></i> ${member.imageBase64 ? 'Ganti Foto' : 'Upload Foto'}
+            <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" aria-label="Upload foto ${escapeHtml(member.name)}" onchange="handleSingleCastPhoto(${idx}, event)" />
+          </label>
+        </div>
+      `).join('');
+    }
+
+    function updateCastName(idx, newName) {
+      if (!castMembers[idx]) return;
+      const clean = toTitleCase(String(newName || '').trim());
+      if (clean) castMembers[idx].name = clean;
+      renderCastPreviews();
+    }
+
+    function removeCastPhoto(idx) {
+      if (!castMembers[idx]) return;
+      castMembers[idx].imageBase64 = '';
+      castMembers[idx].mimeType = '';
+      castMembers[idx].fileName = '';
+      renderCastPreviews();
+    }
+
+    function readImageAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = String(reader.result || '');
+          const parts = result.split(',');
+          if (parts.length < 2) {
+            reject(new Error('Format gambar tidak valid.'));
+            return;
+          }
+          resolve({
+            base64: parts[1],
+            mimeType: file.type || 'image/jpeg',
+            fileName: file.name || 'pemeran.jpg'
+          });
+        };
+        reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    function loadImageElement(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('Gambar tidak dapat dibaca.'));
+        img.src = src;
+      });
+    }
+
+    // Gambar referensi diperkecil agar payload API hemat dan stabil
+    async function compressImageDataUrl(dataUrl) {
+      try {
+        const img = await loadImageElement(dataUrl);
+        const longest = Math.max(img.naturalWidth, img.naturalHeight);
+        if (!longest) return null;
+
+        const scale = Math.min(1, MAX_REFERENCE_DIMENSION / longest);
+        const width = Math.max(1, Math.round(img.naturalWidth * scale));
+        const height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+        return compressed ? { base64: compressed, mimeType: 'image/jpeg' } : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function fileToReferenceImage(file) {
+      const raw = await readImageAsBase64(file);
+      const compressed = await compressImageDataUrl(`data:${raw.mimeType};base64,${raw.base64}`);
+      return compressed ? { ...compressed, fileName: raw.fileName } : raw;
+    }
+
+    async function handleSingleCastPhoto(idx, event) {
+      const input = event && event.target;
+      const file = input && input.files ? input.files[0] : null;
+      if (input) input.value = '';
+      if (!file || !castMembers[idx]) return;
+      if (file.size > 10 * 1024 * 1024) {
+        showToast('Ukuran foto maksimal 10MB.', 'warn');
+        return;
+      }
+      try {
+        const img = await fileToReferenceImage(file);
+        castMembers[idx].imageBase64 = img.base64;
+        castMembers[idx].mimeType = img.mimeType;
+        castMembers[idx].fileName = img.fileName;
+        renderCastPreviews();
+        showToast(`Foto untuk ${castMembers[idx].name || castMembers[idx].id} terpasang.`, 'success');
+      } catch (err) {
+        showToast(err.message || 'Gagal memuat foto pemeran.', 'error');
+      }
+    }
+
+    // Upload banyak foto pemeran sekaligus (mencocokkan nama file atau mengisi slot kosong)
+    async function handleCastUpload(event) {
+      const input = event && event.target;
+      const files = Array.from((input && input.files) || []);
+      if (input) input.value = '';
+      if (files.length === 0) return;
+
+      let applied = 0;
+      let failed = 0;
+
+      for (const file of files) {
+        if (file.size > 10 * 1024 * 1024) {
+          showToast(`File "${file.name}" melebihi batas 10MB dan dilewati.`, 'warn');
+          failed++;
+          continue;
+        }
+        try {
+          const img = await fileToReferenceImage(file);
+          const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim().toLowerCase();
+
+          // Utamakan pencocokan nama agar foto tidak tertukar antar pemeran
+          let targetIdx = castMembers.findIndex(
+            c => !c.imageBase64 && c.name && (baseName.includes(c.name.toLowerCase()) || c.name.toLowerCase().includes(baseName))
+          );
+
+          // Tanpa kecocokan nama, hanya isi otomatis bila slot kosong tinggal satu
+          if (targetIdx === -1) {
+            const emptySlots = castMembers.filter(c => !c.imageBase64);
+            if (emptySlots.length === 1) targetIdx = castMembers.indexOf(emptySlots[0]);
+          }
+
+          const isGenericFileName = /^(img|image|photo|foto|dsc|dscn|screenshot|whatsapp|received)[\s\-_]*\d*$/i.test(baseName);
+
+          if (targetIdx !== -1) {
+            castMembers[targetIdx].imageBase64 = img.base64;
+            castMembers[targetIdx].mimeType = img.mimeType;
+            castMembers[targetIdx].fileName = img.fileName;
+            applied++;
+          } else if (castMembers.length < 50 && !isGenericFileName) {
+            castMembers.push({
+              id: `CAST-${String(castMembers.length + 1).padStart(3, '0')}`,
+              name: toTitleCase(baseName),
+              imageBase64: img.base64,
+              mimeType: img.mimeType,
+              fileName: img.fileName,
+              manual: true
+            });
+            applied++;
+          } else if (castMembers.length >= 50) {
+            showToast('Batas maksimal 50 pemeran telah tercapai.', 'warn');
+            break;
+          } else {
+            failed++;
+            showToast(`Tidak ada slot kosong untuk "${file.name}".`, 'warn');
+          }
+        } catch (err) {
+          failed++;
+          showToast(err.message || `Gagal memuat ${file.name}`, 'error');
+        }
+      }
+
+      renderCastPreviews();
+      if (applied > 0) {
+        showToast(`${applied} foto pemeran berhasil dipasang${failed ? `, ${failed} dilewati` : ''}.`, 'success');
+      } else if (failed > 0) {
+        showToast('Tidak ada foto yang berhasil dipasang.', 'error');
+      }
+    }
+
+    // ===== Lapisan API Gemini =====
+    class ApiError extends Error {
+      constructor(message, status = 0, body = null) {
+        super(message);
+        this.name = 'ApiError';
+        this.status = status;
+        this.body = body;
+      }
+    }
+
+    function isAbortError(err) {
+      return Boolean(err) && (err.name === 'AbortError' || err.code === 20);
+    }
+
+    async function requestJson(path, { method = 'POST', body, headers = {}, key = apiKey, signal } = {}) {
+      const requestHeaders = { 'Content-Type': 'application/json', ...headers };
+      // Tanpa kunci, permintaan tetap dikirim agar proxy Gemini Canvas bisa menyuntikkan autentikasi
+      const effectiveKey = key || resolveApiKey();
+      if (effectiveKey) requestHeaders['x-goog-api-key'] = effectiveKey;
+
+      const response = await fetch(`${API_BASE}${path}`, {
+        method,
+        signal,
+        headers: requestHeaders,
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+
+      const raw = await response.text();
+      let data = null;
+      if (raw) {
+        try { data = JSON.parse(raw); } catch (_) { data = null; }
+      }
+
+      if (!response.ok) {
+        const message = data?.error?.message || raw.slice(0, 180) || `HTTP ${response.status}`;
+        throw new ApiError(message, response.status, data);
+      }
+      return data;
+    }
+
+    function isRetryable(err) {
+      if (!(err instanceof ApiError)) return true; // error jaringan / fetch
+      return err.status === 408 || err.status === 429 || err.status >= 500;
+    }
+
+    async function requestWithRetry(path, options = {}, maxRetries = 4) {
+      let delay = 1200;
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await requestJson(path, options);
+        } catch (err) {
+          if (isAbortError(err) || !isRetryable(err) || attempt >= maxRetries) throw err;
+          const wait = Math.min(delay + Math.round(Math.random() * 400), 20000);
+          await sleep(wait, options.signal);
+          delay *= 2;
+        }
+      }
+    }
+
+    function parseJsonLoose(text) {
+      const raw = String(text || '').trim();
+      if (!raw) return null;
+      const cleaned = raw.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+      try { return JSON.parse(cleaned); } catch (_) { /* lanjut ke pemindaian */ }
+
+      const start = cleaned.search(/[\[{]/);
+      const end = Math.max(cleaned.lastIndexOf(']'), cleaned.lastIndexOf('}'));
+      if (start === -1 || end <= start) return null;
+      try { return JSON.parse(cleaned.slice(start, end + 1)); } catch (_) { return null; }
+    }
+
+    function extractResponseText(data) {
+      if (!data) return '';
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts.map(part => part.text).filter(Boolean).join('');
+      if (text) return text;
+      return typeof data.output_text === 'string' ? data.output_text : '';
+    }
+
+    function extractResponseImage(data) {
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      for (const part of parts) {
+        const inline = part.inlineData || part.inline_data;
+        if (inline && inline.data) {
+          return { base64: inline.data, mimeType: inline.mimeType || inline.mime_type || 'image/png' };
+        }
+      }
+      return null;
+    }
+
+    const SCENE_SCHEMA = {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          location: { type: 'STRING' },
+          time: { type: 'STRING' },
+          mood: { type: 'STRING' },
+          characters: { type: 'ARRAY', items: { type: 'STRING' } },
+          description: { type: 'STRING' },
+          dialogue: { type: 'STRING' }
+        },
+        required: ['location', 'description']
+      }
+    };
+
+    function buildScenePrompt(scriptText) {
+      return [
+        'Analisis naskah film berikut dan pecah menjadi urutan scene yang akurat sesuai naskah (jangan mengarang kejadian di luar naskah).',
+        'Kembalikan JSON array saja dengan field: location (string), time (string), mood (string), characters (array string nama karakter), description (string ringkas kejadian visual), dialogue (string dialog utama).',
+        '',
+        'NASKAH:',
+        scriptText
+      ].join('\n');
+    }
+
+    function normalizeScenes(parsed) {
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(item => item && typeof item === 'object' && (item.description || item.location))
+        .map((item, i) => ({
+          number: i + 1,
+          title: `SC${i + 1}`,
+          location: String(item.location || 'Lokasi Naskah'),
+          time: String(item.time || 'Siang'),
+          mood: String(item.mood || 'Sinematik'),
+          characters: Array.isArray(item.characters) ? item.characters.map(String).filter(Boolean) : [],
+          description: String(item.description || ''),
+          dialogue: String(item.dialogue || ''),
+          imageUrl: '',
+          loading: false,
+          error: '',
+          errorStatus: 0
+        }));
+    }
+
+    function textModelCandidates() {
+      return Array.from(new Set([appConfig.textModel, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean)));
+    }
+
+    function imageModelCandidates() {
+      return Array.from(new Set([appConfig.imageModel, 'gemini-2.5-flash-image', 'gemini-2.0-flash-preview-image-generation'].filter(Boolean)));
+    }
+
+    function modelPath(model, action) {
+      return `/models/${encodeURIComponent(model)}:${action}`;
+    }
+
+    // generateContent dipakai karena satu-satunya endpoint Gemini yang mendukung CORS di browser
+    async function callTextModel(prompt, responseSchema, signal, maxRetries = 2) {
+      let lastError = null;
+      for (const model of textModelCandidates()) {
+        try {
+          const data = await requestWithRetry(modelPath(model, 'generateContent'), {
+            body: {
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.4,
+                responseMimeType: 'application/json',
+                responseSchema
+              }
+            },
+            signal
+          }, maxRetries);
+
+          const text = extractResponseText(data);
+          if (text) {
+            if (apiKeyStatus !== 'ok') {
+              apiKeyStatus = 'ok';
+              updateApiStatus();
+            }
+            return text;
+          }
+          lastError = new ApiError('Respons AI kosong.', 502);
+        } catch (err) {
+          if (isAbortError(err)) throw err;
+          lastError = err;
+          if (!(err instanceof ApiError) || err.status !== 404) throw err;
+        }
+      }
+      throw lastError || new ApiError('Model teks tidak tersedia.', 404);
+    }
+
+    async function analyzeScenesWithAI(scriptText, signal) {
+      const text = await callTextModel(buildScenePrompt(scriptText), SCENE_SCHEMA, signal, 2);
+      const scenes = normalizeScenes(parseJsonLoose(text));
+      if (!scenes.length) throw new ApiError('Struktur scene dari AI tidak dapat dibaca.', 502);
+      return scenes;
+    }
+
+    function buildCastPrompt(scriptText) {
+      return [
+        'Identifikasi SEMUA karakter/pemeran yang benar-benar muncul atau berbicara dalam naskah film berikut.',
+        'Aturan:',
+        '- Gunakan nama karakter persis seperti tertulis di naskah.',
+        '- Jangan memakai label generik seperti CHAR1, KARAKTER 1, PEMERAN 1, atau TOKOH A.',
+        '- Jangan masukkan lokasi, waktu, judul adegan, atau kata kerja narasi.',
+        '- Urutkan sesuai kemunculan pertama.',
+        '- Kembalikan JSON array berisi string nama karakter saja, tanpa penjelasan.',
+        '',
+        'NASKAH:',
+        scriptText
+      ].join('\n');
+    }
+
+    async function extractCastWithAI(scriptText, signal) {
+      const text = await callTextModel(
+        buildCastPrompt(scriptText),
+        { type: 'ARRAY', items: { type: 'STRING' } },
+        signal,
+        1
+      );
+      return sanitizeCastNames(parseJsonLoose(text));
+    }
+
+    async function generateSceneImage({ promptText, references, signal }) {
+      const parts = [{ text: promptText }];
+      (references || []).slice(0, MAX_REFERENCE_PHOTOS).forEach(ref => parts.push({
+        inlineData: { mimeType: ref.mimeType || 'image/jpeg', data: ref.base64 }
+      }));
+
+      const variants = [
+        { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: selectedRatio, imageSize: appConfig.imageSize } },
+        { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: selectedRatio } },
+        { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: selectedRatio } },
+        { responseModalities: ['TEXT', 'IMAGE'] }
+      ];
+
+      let lastError = null;
+      for (const model of imageModelCandidates()) {
+        for (const generationConfig of variants) {
+          try {
+            const data = await requestWithRetry(modelPath(model, 'generateContent'), {
+              body: { contents: [{ role: 'user', parts }], generationConfig },
+              signal
+            }, 2);
+
+            const image = extractResponseImage(data);
+            if (image) {
+              if (apiKeyStatus !== 'ok') {
+                apiKeyStatus = 'ok';
+                updateApiStatus();
+              }
+              return image;
+            }
+            lastError = new ApiError('Model tidak mengembalikan gambar.', 502);
+          } catch (err) {
+            if (isAbortError(err)) throw err;
+            lastError = err;
+            if (!(err instanceof ApiError)) throw err;
+            if (err.status === 404) break;
+            const configIssue = err.status === 400 && /response_modalit|image_config|image_size|aspect_ratio|unsupported|not supported|unknown name/i.test(err.message);
+            if (!configIssue) throw err;
+          }
+        }
+      }
+      throw lastError || new ApiError('Gagal membuat gambar scene.', 502);
+    }
+
+    // Menganalisis naskah lalu otomatis menghasilkan gambar per scene
+    async function analyzeScript() {
+      if (isBusy) return;
+      const textarea = document.getElementById('script-textarea');
+      const scriptText = textarea ? textarea.value.trim() : '';
+
+      if (!scriptText) {
+        showToast('Masukkan atau upload naskah film terlebih dahulu.', 'warn');
+        return;
+      }
+
+      stopRequested = false;
+      abortController = new AbortController();
+      const signal = abortController.signal;
+
+      try {
+        setLoading(true, 'Menganalisis naskah...', 8);
+        autoDetectCharactersFromScript(scriptText);
+
+        let scenes = [];
+        if (scriptText.length <= 20000) {
+          setLoading(true, 'Menyusun struktur scene dengan AI...', 22);
+          try {
+            scenes = await analyzeScenesWithAI(scriptText, signal);
+          } catch (err) {
+            if (isAbortError(err)) throw err;
+            if (err instanceof ApiError && (err.status === 401 || err.status === 403 || /api key/i.test(err.message))) {
+              apiKeyStatus = 'error';
+              updateApiStatus();
+            }
+            showToast(`AI tidak tersedia (${err.message}). Memakai pemecah lokal.`, 'warn');
+            scenes = [];
+          }
+        }
+
+        if (!scenes.length) {
+          setLoading(true, 'Memecah naskah secara lokal...', 30);
+          scenes = parseLocally(scriptText);
+        }
+
+        if (!scenes.length) {
+          setLoading(false, '', 0);
+          showToast('Tidak dapat membagi naskah menjadi scene.', 'error');
+          return;
+        }
+
+        analyzedScenes = scenes;
+
+        // Sinkronkan daftar pemeran dengan karakter yang benar-benar muncul di scene
+        const sceneCastNames = [];
+        scenes.forEach(scene => (scene.characters || []).forEach(name => sceneCastNames.push(name)));
+        if (sceneCastNames.length) {
+          setCastMembers([...sanitizeCastNames(sceneCastNames), ...detectLocalCastNames(scriptText)]);
+        }
+
+        renderResultsSection();
+
+        setLoading(true, `Terdeteksi ${analyzedScenes.length} scene. Menyiapkan gambar...`, 38);
+        await generateAllSceneImages(signal);
+      } catch (err) {
+        if (isAbortError(err)) {
+          setLoading(false, 'Dihentikan', 0);
+          showToast('Proses dihentikan.', 'warn');
+          return;
+        }
+        setLoading(false, '', 0);
+        showToast(err.message || 'Terjadi kesalahan saat menganalisis naskah.', 'error');
+      } finally {
+        abortController = null;
+        stopRequested = false;
+      }
+    }
+
+    // Merender ringkasan jumlah scene dan blok gambar SC1, SC2, dst.
+    function getAspectClass() {
+      return {
+        '16:9': 'aspect-video',
+        '9:16': 'aspect-[9/16] max-w-sm mx-auto',
+        '1:1': 'aspect-square max-w-md mx-auto',
+        '4:3': 'aspect-[4/3]'
+      }[selectedRatio] || 'aspect-video';
+    }
+
+    function sceneMediaHtml(scene, label, aspectClass) {
+      if (scene.imageUrl) {
+        return `<img src="${escapeHtml(scene.imageUrl)}" alt="Storyboard ${escapeHtml(label)}" loading="lazy" decoding="async" class="w-full h-full object-cover" />`;
+      }
+      if (scene.loading) {
+        return `<div class="flex flex-col items-center gap-2 text-indigo-300">
+            <i class="fa-solid fa-circle-notch fa-spin text-2xl" aria-hidden="true"></i>
+            <span class="text-xs font-semibold">Menghasilkan ${escapeHtml(label)}...</span>
+          </div>`;
+      }
+      if (scene.error) {
+        return `<div class="p-4 text-center text-rose-300 text-xs font-semibold space-y-2">
+            <p>${escapeHtml(scene.error)}</p>
+            <button type="button" onclick="regenerateSingleScene(${scene.number - 1})" class="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-100 text-[11px] font-bold transition">Coba lagi</button>
+          </div>`;
+      }
+      return `<div class="p-4 text-center text-gray-400 text-xs font-semibold space-y-2">
+          <p>Gambar ${escapeHtml(label)} belum dibuat.</p>
+          <button type="button" onclick="regenerateSingleScene(${scene.number - 1})" class="px-3 py-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-100 text-[11px] font-bold transition">Buat Gambar</button>
+        </div>`;
+    }
+
+    function sceneCardHtml(scene, index, aspectClass) {
+      const label = `SC${index + 1}`;
+      const characters = (scene.characters || []).join(', ') || '—';
+      return `
+        <div id="scene-card-${index}" class="glass rounded-2xl p-4 space-y-3 border border-white/10">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="px-3 py-1 rounded-lg bg-indigo-600/30 border border-indigo-400/40 text-indigo-200 text-xs font-extrabold tracking-wider">${escapeHtml(label)}</span>
+            <div class="flex items-center gap-2">
+              <button type="button" id="scene-retry-${index}" onclick="regenerateSingleScene(${index})" ${scene.loading ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 disabled:opacity-40 border border-white/10 text-xs font-bold text-gray-200 transition flex items-center gap-1.5">
+                <i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Ulangi
+              </button>
+              <button type="button" id="scene-download-${index}" onclick="downloadSceneImage(${index})" ${!scene.imageUrl ? 'disabled' : ''} class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold transition flex items-center gap-1.5 shadow">
+                <i class="fa-solid fa-download" aria-hidden="true"></i> Unduh
+              </button>
+            </div>
+          </div>
+
+          <div id="scene-media-${index}" class="w-full ${aspectClass} rounded-xl bg-black/50 border border-white/10 overflow-hidden flex items-center justify-center relative">
+            ${sceneMediaHtml(scene, label, aspectClass)}
+          </div>
+
+          <p class="text-[11px] text-gray-400 flex flex-wrap gap-x-3 gap-y-1">
+            <span><i class="fa-solid fa-location-dot mr-1" aria-hidden="true"></i>${escapeHtml(scene.location)}</span>
+            <span><i class="fa-solid fa-clock mr-1" aria-hidden="true"></i>${escapeHtml(scene.time)}</span>
+            <span><i class="fa-solid fa-masks-theater mr-1" aria-hidden="true"></i>${escapeHtml(characters)}</span>
+          </p>
+        </div>
+      `;
+    }
+
+    function updateSummary() {
+      const summary = document.getElementById('result-summary');
+      if (!summary) return;
+
+      const totalScenes = analyzedScenes.length;
+      const doneCount = analyzedScenes.filter(s => Boolean(s.imageUrl)).length;
+      const castWithPhoto = castMembers.filter(c => Boolean(c.imageBase64)).length;
+
+      summary.innerHTML = `
+        <div class="glass rounded-xl p-3.5 text-center">
+          <div class="text-[11px] uppercase tracking-wider text-gray-400">Jumlah Scene</div>
+          <div class="text-xl font-extrabold text-white mt-0.5">${totalScenes}</div>
+        </div>
+        <div class="glass rounded-xl p-3.5 text-center">
+          <div class="text-[11px] uppercase tracking-wider text-gray-400">Gambar Selesai</div>
+          <div class="text-xl font-extrabold text-emerald-300 mt-0.5">${doneCount} / ${totalScenes}</div>
+        </div>
+        <div class="glass rounded-xl p-3.5 text-center">
+          <div class="text-[11px] uppercase tracking-wider text-gray-400">Foto Pemeran</div>
+          <div class="text-xl font-extrabold text-indigo-300 mt-0.5">${castWithPhoto} / ${castMembers.length}</div>
+        </div>
+      `;
+    }
+
+    function renderResultsSection() {
+      const section = document.getElementById('result-section');
+      const container = document.getElementById('result-scenes');
+      if (!section || !container) return;
+
+      section.classList.remove('hidden');
+      updateSummary();
+
+      const aspectClass = getAspectClass();
+      container.innerHTML = analyzedScenes.map((scene, index) => sceneCardHtml(scene, index, aspectClass)).join('');
+    }
+
+    // Memperbarui satu kartu scene saja agar gambar besar tidak dirender ulang semua
+    function updateSceneCard(index) {
+      const scene = analyzedScenes[index];
+      const card = document.getElementById(`scene-card-${index}`);
+      if (!scene || !card) {
+        renderResultsSection();
+        return;
+      }
+
+      const label = `SC${index + 1}`;
+      const media = document.getElementById(`scene-media-${index}`);
+      if (media) media.innerHTML = sceneMediaHtml(scene, label, getAspectClass());
+
+      const retryBtn = document.getElementById(`scene-retry-${index}`);
+      if (retryBtn) retryBtn.disabled = Boolean(scene.loading);
+
+      const downloadBtn = document.getElementById(`scene-download-${index}`);
+      if (downloadBtn) downloadBtn.disabled = !scene.imageUrl;
+
+      updateSummary();
+    }
+
+    // Menghasilkan gambar untuk satu scene dengan referensi pemeran & kesinambungan scene sebelumnya
+    async function generateImageForScene(index, continuityNote = '', signal) {
+      const scene = analyzedScenes[index];
+      if (!scene) return;
+
+      scene.loading = true;
+      scene.error = '';
+      updateSceneCard(index);
+
+      // Referensi: hanya pemeran yang benar-benar muncul di scene ini, plus frame sebelumnya untuk kesinambungan
+      const sceneNames = (scene.characters || []).map(name => String(name).toLowerCase().trim()).filter(Boolean);
+      const matched = castMembers.filter(member => {
+        if (!member.imageBase64 || !member.name) return false;
+        const memberName = member.name.toLowerCase().trim();
+        return sceneNames.some(sceneName => sceneName.includes(memberName) || memberName.includes(sceneName));
+      });
+
+      // Pakai frame terakhir yang berhasil dibuat agar kesinambungan tetap terjaga walau ada scene gagal
+      let frameRef = null;
+      let frameSceneNumber = 0;
+      for (let k = index - 1; k >= 0; k--) {
+        const url = analyzedScenes[k]?.imageUrl || '';
+        if (!url.startsWith('data:')) continue;
+        frameRef = await compressImageDataUrl(url);
+        if (frameRef) frameSceneNumber = k + 1;
+        break;
+      }
+      const castLimit = frameRef ? MAX_REFERENCE_PHOTOS - 1 : MAX_REFERENCE_PHOTOS;
+
+      const references = matched.slice(0, castLimit).map(member => ({
+        mimeType: member.mimeType || 'image/jpeg',
+        base64: member.imageBase64,
+        name: member.name
+      }));
+      if (frameRef) {
+        references.push({ mimeType: frameRef.mimeType, base64: frameRef.base64, name: `Frame SC${frameSceneNumber}` });
+      }
+
+      const castNames = (scene.characters || []).filter(Boolean);
+      const photoNames = references.filter(ref => !ref.name.startsWith('Frame ')).map(ref => ref.name);
+      const castInstruction = photoNames.length
+        ? `Foto referensi pemeran: ${photoNames.map((name, i) => `${i + 1}) ${name}`).join(', ')}. Pertahankan wajah, usia, warna kulit, gaya rambut, dan kostum orang yang sama persis di seluruh adegan.`
+        : (castNames.length
+          ? `Pertahankan penampilan ${castNames.join(', ')} konsisten dengan adegan lain: usia, wajah, rambut, dan kostum tidak berubah.`
+          : '');
+      const frameInstruction = frameRef
+        ? `Foto terakhir adalah frame SC${frameSceneNumber} sebelumnya. Pakai hanya sebagai acuan kesinambungan karakter, kostum, properti, lokasi, dan color grading, lalu susun komposisi baru sesuai kejadian adegan ini.`
+        : '';
+
+      const promptText = [
+        `Cinematic film storyboard frame, SC${index + 1} dari ${analyzedScenes.length}, aspect ratio ${selectedRatio}.`,
+        `Lokasi: ${scene.location || 'Sesuai naskah'}. Waktu: ${scene.time || 'Siang'}. Suasana: ${scene.mood || 'Sinematik'}.`,
+        `Karakter: ${castNames.join(', ') || 'Sesuai adegan'}.`,
+        `Kejadian adegan: ${scene.description || ''}.`,
+        scene.dialogue ? `Konteks dialog: ${scene.dialogue}.` : '',
+        continuityNote ? `Kesinambungan dari adegan sebelumnya: ${continuityNote}.` : '',
+        castInstruction,
+        frameInstruction,
+        `Gaya visual konsisten di seluruh storyboard: fotografi sinematik, lensa 35mm, kedalaman bidang natural, pencahayaan realistis, color grading hangat-netral, tanpa teks atau watermark.`,
+        `Jangan mengubah desain karakter, kostum, properti, atau lokasi antar adegan kecuali naskah menghendaki.`
+      ].filter(Boolean).join(' ');
+
+      try {
+        const image = await generateSceneImage({ promptText, references, signal });
+        scene.imageUrl = `data:${image.mimeType};base64,${image.base64}`;
+        scene.error = '';
+        scene.errorStatus = 0;
+      } catch (err) {
+        if (isAbortError(err)) {
+          scene.loading = false;
+          throw err;
+        }
+        scene.error = err.message || 'Gagal membuat gambar scene.';
+        scene.errorStatus = err instanceof ApiError ? err.status : 0;
+        if (scene.errorStatus === 401 || scene.errorStatus === 403 || /api key/i.test(scene.error)) {
+          apiKeyStatus = 'error';
+          updateApiStatus();
+        }
+      } finally {
+        scene.loading = false;
+        updateSceneCard(index);
+      }
+    }
+
+    // Menghasilkan seluruh gambar scene secara bertahap (10 scene per batch)
+    async function generateAllSceneImages(signal) {
+      const total = analyzedScenes.length;
+      if (total === 0) return;
+
+      let done = 0;
+      let failed = 0;
+      let fatalMessage = '';
+      const continuityLog = [];
+
+      for (let i = 0; i < total; i++) {
+        if (stopRequested) break;
+
+        const scene = analyzedScenes[i];
+        const pct = 38 + ((i + 1) / total) * 62;
+        const continuitySummary = continuityLog.slice(-2).join(' | ');
+
+        setLoading(true, `Menyiapkan SC${i + 1} dari ${total}...`, pct);
+        await waitForImageSlot(signal, secondsLeft => {
+          setLoading(true, `Kuota 10 gambar/menit • SC${i + 1} dalam ${secondsLeft} detik...`, pct);
+        });
+        if (stopRequested) break;
+
+        setLoading(true, `Membuat SC${i + 1} dari ${total}...`, pct);
+        await generateImageForScene(i, continuitySummary, signal);
+
+        if (scene.imageUrl) done++;
+        else if (scene.error) failed++;
+
+        // Hentikan lebih awal bila akses atau model ditolak, agar tidak gagal berulang
+        if (scene.errorStatus === 401 || scene.errorStatus === 403 || /api key/i.test(scene.error || '')) {
+          fatalMessage = 'Akses Gemini ditolak. Pastikan halaman berjalan di Gemini Canvas lalu coba lagi.';
+          break;
+        }
+        if (scene.errorStatus === 404) {
+          fatalMessage = 'Model gambar tidak ditemukan. Periksa nama model di pengaturan.';
+          break;
+        }
+
+        continuityLog.push(`SC${i + 1} di ${scene.location} (${scene.time}), karakter ${(scene.characters || []).join(', ') || 'tanpa karakter'}: ${(scene.description || '').slice(0, 90)}`);
+      }
+
+      if (fatalMessage) {
+        apiKeyStatus = 'error';
+        updateApiStatus();
+        setLoading(false, 'Gagal', 0);
+        showToast(fatalMessage, 'error');
+        return;
+      }
+
+      if (stopRequested) {
+        setLoading(false, 'Dihentikan', 0);
+        showToast(`Proses dihentikan. ${done}/${total} gambar selesai dibuat.`, 'warn');
+        return;
+      }
+
+      setLoading(false, failed ? 'Selesai dengan beberapa kegagalan' : 'Semua gambar scene selesai dibuat', 100);
+      scheduleProgressHide(1200);
+      if (failed) {
+        showToast(`${done}/${total} gambar berhasil, ${failed} gagal. Klik "Coba lagi" pada scene yang gagal.`, 'warn');
+      } else {
+        showToast(`Selesai menghasilkan ${done} gambar dari ${total} scene.`, 'success');
+      }
+    }
+
+    // Regenerate satu scene tertentu
+    async function regenerateSingleScene(index) {
+      if (isBusy) {
+        showToast('Tunggu proses yang sedang berjalan selesai terlebih dahulu.', 'warn');
+        return;
+      }
+
+      const prevScenes = analyzedScenes.slice(Math.max(0, index - 2), index);
+      const continuity = prevScenes
+        .map((scene, offset) => `SC${index - prevScenes.length + offset + 1} di ${scene.location} (${scene.time}), karakter ${(scene.characters || []).join(', ') || 'tanpa karakter'}: ${(scene.description || '').slice(0, 90)}`)
+        .join(' | ');
+
+      stopRequested = false;
+      abortController = new AbortController();
+      setLoading(true, `Menyiapkan SC${index + 1}...`, 65);
+      try {
+        await waitForImageSlot(abortController.signal, secondsLeft => {
+          setLoading(true, `Kuota 10 gambar/menit • SC${index + 1} dalam ${secondsLeft} detik...`, 65);
+        });
+        setLoading(true, `Menghasilkan ulang SC${index + 1}...`, 65);
+        await generateImageForScene(index, continuity, abortController.signal);
+        const scene = analyzedScenes[index];
+        if (scene && scene.error) {
+          setLoading(false, 'Gagal', 0);
+          showToast(scene.error, 'error');
+        } else {
+          setLoading(false, 'Selesai', 100);
+        }
+      } catch (err) {
+        if (isAbortError(err)) {
+          setLoading(false, 'Dihentikan', 0);
+          showToast('Proses dihentikan.', 'warn');
+          return;
+        }
+        setLoading(false, '', 0);
+        showToast(err.message || 'Gagal menghasilkan ulang gambar.', 'error');
+      } finally {
+        abortController = null;
+        stopRequested = false;
+        scheduleProgressHide(800);
+      }
+    }
+
+    // Mengunduh gambar scene dengan ekstensi sesuai MIME
+    function downloadSceneImage(index) {
+      const scene = analyzedScenes[index];
+      if (!scene || !scene.imageUrl) {
+        showToast(`Gambar SC${index + 1} belum tersedia.`, 'warn');
+        return;
+      }
+      const mimeMatch = scene.imageUrl.match(/^data:image\/([a-zA-Z0-9.+-]+)/);
+      const extension = mimeMatch ? (mimeMatch[1] === 'jpeg' ? 'jpg' : mimeMatch[1]) : 'png';
+      const link = document.createElement('a');
+      link.href = scene.imageUrl;
+      link.download = `SC${index + 1}.${extension}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    function printStoryboard() {
+      if (!analyzedScenes.some(scene => scene.imageUrl)) {
+        showToast('Belum ada gambar storyboard untuk dicetak.', 'warn');
+        return;
+      }
+      window.print();
+    }
+
+    // Inisialisasi event listener setelah DOM siap
+    document.addEventListener('DOMContentLoaded', () => {
+      loadSettings();
+
+      const textarea = document.getElementById('script-textarea');
+      if (textarea) {
+        textarea.addEventListener('input', updateScriptStats);
+      }
+
+      const dropZone = document.getElementById('drop-zone');
+      if (dropZone) {
+        ['dragenter', 'dragover'].forEach(evtName => {
+          dropZone.addEventListener(evtName, e => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.add('border-indigo-400', 'bg-indigo-950/30');
+          });
+        });
+
+        ['dragleave', 'drop'].forEach(evtName => {
+          dropZone.addEventListener(evtName, e => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('border-indigo-400', 'bg-indigo-950/30');
+          });
+        });
+
+        dropZone.addEventListener('drop', e => {
+          const droppedFiles = e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files : null;
+          if (droppedFiles && droppedFiles.length > 0) {
+            processUploadedFile(droppedFiles[0]);
+          }
+        });
+      }
+
+      window.addEventListener('beforeunload', e => {
+        if (!isBusy) return;
+        e.preventDefault();
+        e.returnValue = '';
+      });
+
+      updateScriptStats();
+      renderCastPreviews();
+    });
+  </script>
+</body>
+</html>
